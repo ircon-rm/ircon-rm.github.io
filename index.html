@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de presupuesto</title>
+<style>
+  :root {
+    --bg: #f3f5f2; --surface: #ffffff; --text: #1d2a24; --muted: #66756d;
+    --line: #dde3df; --income: #1f7a4d; --expense: #b4412f; --accent: #1d2a24;
+    --accent-text: #ffffff; --radius: 10px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121815; --surface: #1b231f; --text: #e8eeea; --muted: #93a39a;
+      --line: #2c3832; --income: #5fcf95; --expense: #ef8b78; --accent: #e8eeea;
+      --accent-text: #121815; color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: .95rem; }
+  .sans, input, select, button { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+  .balance {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 24px; margin-bottom: 16px;
+  }
+  .balance .label { color: var(--muted); font-size: .9rem; }
+  .balance .total { font-size: clamp(2.2rem, 7vw, 3.6rem); font-weight: 700; letter-spacing: -.02em; }
+  .balance .total.neg { color: var(--expense); }
+  .split { display: flex; gap: 32px; flex-wrap: wrap; margin-top: 8px; }
+  .split b { display: block; font-size: 1.25rem; }
+  .in { color: var(--income); } .out { color: var(--expense); }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); margin-top: 16px; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .bar .b-in { background: var(--income); } .bar .b-out { background: var(--expense); }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+  .full { grid-column: 1 / -1; }
+
+  form { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  label { font-size: .85rem; color: var(--muted); display: grid; gap: 4px; }
+  input, select {
+    width: 100%; padding: 10px; font-size: 1rem; color: var(--text);
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--income); outline-offset: 2px; }
+  button {
+    padding: 10px 14px; font-size: .95rem; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--expense); }
+  button.small { padding: 5px 10px; font-size: .8rem; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid var(--line);
+  }
+  li:last-child { border-bottom: 0; }
+  .meta { color: var(--muted); font-size: .8rem; font-family: system-ui, sans-serif; }
+  .amount { font-weight: 700; white-space: nowrap; font-family: system-ui, sans-serif; }
+  .item-actions { display: flex; gap: 6px; align-items: center; }
+  .empty { color: var(--muted); font-size: .95rem; padding: 8px 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    background: var(--accent); color: var(--accent-text); padding: 10px 16px;
+    border-radius: 8px; font-family: system-ui, sans-serif; font-size: .9rem;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Simulador de presupuesto</h1>
+  <p class="sub">Registra ingresos y gastos, revisa tu saldo y guarda versiones para compararlas después.</p>
+
+  <section class="balance" aria-live="polite">
+    <div class="label">Saldo disponible</div>
+    <div class="total" id="saldo">$0.00</div>
+    <div class="split">
+      <div><span class="label">Ingresos</span><b class="in" id="tIngresos">$0.00</b></div>
+      <div><span class="label">Gastos</span><b class="out" id="tGastos">$0.00</b></div>
+      <div><span class="label">Gastado del ingreso</span><b id="tPct">0%</b></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i class="b-in" id="barIn"></i><i class="b-out" id="barOut"></i></div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Nuevo movimiento</h2>
+      <form id="formMov">
+        <div class="row">
+          <label>Tipo
+            <select id="tipo">
+              <option value="ingreso">Ingreso</option>
+              <option value="gasto">Gasto</option>
+            </select>
+          </label>
+          <label>Monto
+            <input id="monto" type="number" min="0.01" step="0.01" placeholder="0.00" required>
+          </label>
+        </div>
+        <label>Descripción
+          <input id="desc" type="text" maxlength="60" placeholder="Ej. Sueldo, renta, comida" required>
+        </label>
+        <div class="row">
+          <label>Categoría
+            <select id="cat">
+              <option>General</option><option>Vivienda</option><option>Alimentación</option>
+              <option>Transporte</option><option>Salud</option><option>Ocio</option>
+              <option>Ahorro</option><option>Trabajo</option>
+            </select>
+          </label>
+          <label>Fecha
+            <input id="fecha" type="date" required>
+          </label>
+        </div>
+        <button class="primary" type="submit">Agregar movimiento</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Movimientos actuales</h2>
+      <ul id="listaMov"></ul>
+      <div class="actions">
+        <button id="btnLimpiar" class="danger small">Vaciar movimientos</button>
+      </div>
+    </section>
+
+    <section class="card full">
+      <h2>Historial de guardados</h2>
+      <form id="formSave" class="row" style="grid-template-columns: 1fr auto; align-items: end;">
+        <label>Nombre de la simulación
+          <input id="nombreSave" type="text" maxlength="40" placeholder="Ej. Presupuesto de enero">
+        </label>
+        <button class="primary" type="submit">Guardar en historial</button>
+      </form>
+      <ul id="listaHist" style="margin-top:12px"></ul>
+    </section>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  var KEY_ACTUAL = "presupuesto:actual";
+  var KEY_HIST = "presupuesto:historial";
+  var movs = [];
+  var historial = [];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var fmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+
+  // --- Almacenamiento (con manejo de errores) ---
+  function leer(key, defecto) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : defecto;
+    } catch (e) { return defecto; }
+  }
+  function escribir(key, valor) {
+    try { localStorage.setItem(key, JSON.stringify(valor)); return true; }
+    catch (e) { aviso("No se pudo guardar en el navegador."); return false; }
+  }
+
+  function aviso(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(aviso.id); aviso.id = setTimeout(function () { t.classList.remove("show"); }, 2200);
+  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function totales(lista) {
+    var i = 0, g = 0;
+    lista.forEach(function (m) { if (m.tipo === "ingreso") i += m.monto; else g += m.monto; });
+    return { ingresos: i, gastos: g, saldo: i - g };
+  }
+
+  // --- Render ---
+  function renderResumen() {
+    var t = totales(movs);
+    var s = $("saldo");
+    s.textContent = fmt.format(t.saldo);
+    s.classList.toggle("neg", t.saldo < 0);
+    $("tIngresos").textContent = fmt.format(t.ingresos);
+    $("tGastos").textContent = fmt.format(t.gastos);
+    var pct = t.ingresos > 0 ? Math.round((t.gastos / t.ingresos) * 100) : (t.gastos > 0 ? 100 : 0);
+    $("tPct").textContent = pct + "%";
+    var total = t.ingresos + t.gastos;
+    $("barIn").style.width = total ? (t.ingresos / total * 100) + "%" : "0";
+    $("barOut").style.width = total ? (t.gastos / total * 100) + "%" : "0";
+  }
+
+  function renderMovs() {
+    var ul = $("listaMov");
+    if (!movs.length) { ul.innerHTML = '<li class="empty">Aún no hay movimientos. Agrega tu primer ingreso o gasto.</li>'; return; }
+    ul.innerHTML = movs.slice().sort(function (a, b) { return b.fecha.localeCompare(a.fecha); }).map(function (m) {
+      var signo = m.tipo === "ingreso" ? "+" : "−";
+      var cls = m.tipo === "ingreso" ? "in" : "out";
+      return '<li><div><div>' + esc(m.desc) + '</div><div class="meta">' + esc(m.cat) + ' · ' + esc(m.fecha) + '</div></div>' +
+        '<div class="item-actions"><span class="amount ' + cls + '">' + signo + fmt.format(m.monto) + '</span>' +
+        '<button class="small danger" data-del="' + m.id + '" aria-label="Eliminar ' + esc(m.desc) + '">Quitar</button></div></li>';
+    }).join("");
+  }
+
+  function renderHist() {
+    var ul = $("listaHist");
+    if (!historial.length) { ul.innerHTML = '<li class="empty">Todavía no has guardado simulaciones. Escribe un nombre y guarda la primera.</li>'; return; }
+    ul.innerHTML = historial.map(function (h) {
+      var t = totales(h.movs);
+      var f = new Date(h.creado).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" });
+      return '<li><div><div>' + esc(h.nombre) + '</div><div class="meta">' + f + ' · ' + h.movs.length + ' movimientos · Saldo ' + fmt.format(t.saldo) + '</div></div>' +
+        '<div class="item-actions"><button class="small" data-load="' + h.id + '">Cargar</button>' +
+        '<button class="small danger" data-hdel="' + h.id + '">Eliminar</button></div></li>';
+    }).join("");
+  }
+
+  function render() { renderResumen(); renderMovs(); renderHist(); }
+  function guardarActual() { escribir(KEY_ACTUAL, movs); }
+
+  // --- Eventos ---
+  $("formMov").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var monto = parseFloat($("monto").value);
+    if (!(monto > 0)) { aviso("Ingresa un monto mayor a 0."); return; }
+    movs.push({
+      id: uid(), tipo: $("tipo").value, monto: monto,
+      desc: $("desc").value.trim(), cat: $("cat").value, fecha: $("fecha").value
+    });
+    guardarActual();
+    $("monto").value = ""; $("desc").value = ""; $("desc").focus();
+    render(); aviso("Movimiento agregado");
+  });
+
+  $("listaMov").addEventListener("click", function (e) {
+    var id = e.target.getAttribute("data-del");
+    if (!id) return;
+    movs = movs.filter(function (m) { return m.id !== id; });
+    guardarActual(); render(); aviso("Movimiento eliminado");
+  });
+
+  $("btnLimpiar").addEventListener("click", function () {
+    if (!movs.length) return;
+    if (!confirm("¿Vaciar todos los movimientos actuales? El historial guardado no se borra.")) return;
+    movs = []; guardarActual(); render(); aviso("Movimientos vaciados");
+  });
+
+  $("formSave").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!movs.length) { aviso("Agrega al menos un movimiento antes de guardar."); return; }
+    var nombre = $("nombreSave").value.trim() || ("Simulación " + (historial.length + 1));
+    historial.unshift({ id: uid(), nombre: nombre, creado: new Date().toISOString(), movs: JSON.parse(JSON.stringify(movs)) });
+    if (escribir(KEY_HIST, historial)) { $("nombreSave").value = ""; renderHist(); aviso("Guardado en el historial"); }
+  });
+
+  $("listaHist").addEventListener("click", function (e) {
+    var loadId = e.target.getAttribute("data-load");
+    var delId = e.target.getAttribute("data-hdel");
+    if (loadId) {
+      var h = historial.filter(function (x) { return x.id === loadId; })[0];
+      if (!h) return;
+      if (movs.length && !confirm("Se reemplazarán los movimientos actuales. ¿Continuar?")) return;
+      movs = JSON.parse(JSON.stringify(h.movs));
+      guardarActual(); render(); aviso("Simulación cargada: " + h.nombre);
+    } else if (delId) {
+      if (!confirm("¿Eliminar esta simulación del historial?")) return;
+      historial = historial.filter(function (x) { return x.id !== delId; });
+      escribir(KEY_HIST, historial); renderHist(); aviso("Simulación eliminada");
+    }
+  });
+
+  // --- Inicio ---
+  $("fecha").value = new Date().toISOString().slice(0, 10);
+  movs = leer(KEY_ACTUAL, []);
+  historial = leer(KEY_HIST, []);
+  render();
+})();
+</script>
+</body>
+</html>
